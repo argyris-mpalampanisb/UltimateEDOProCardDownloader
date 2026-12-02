@@ -1,0 +1,105 @@
+# Builds portable binaries for Windows, Linux and macOS.
+#
+# - Push a tag like "v1.0.0" to build all three and attach them to a GitHub Release.
+# - Or run it by hand from the Actions tab ("Run workflow") to get the files as build artifacts.
+name: Build portable binaries
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BIN: ultimate-card-downloader
+
+jobs:
+  linux:
+    name: linux-x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # musl + static libcurl/OpenSSL/SQLite: one binary that runs on any 64-bit Linux distro
+      - name: Build (static, Alpine)
+        run: docker run --rm -v "$PWD":/src -w /src alpine:3 sh ci/build-linux-static.sh
+      - name: Package
+        run: |
+          pkg="$BIN-linux-x64"
+          mkdir -p "dist/$pkg"
+          sudo cp build-static/$BIN "dist/$pkg/"
+          sudo chmod +x "dist/$pkg/$BIN"
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md "dist/$pkg/"
+          tar -C dist -czf "dist/$pkg.tar.gz" "$pkg"
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-x64, path: dist/*.tar.gz }
+
+  windows:
+    name: windows-x64
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-sqlite3 mingw-w64-ucrt-x86_64-pkgconf
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++"
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Package (exe + the DLLs it needs, so nothing has to be installed)
+        run: |
+          pkg="$BIN-windows-x64"
+          mkdir -p "dist/$pkg"
+          cp "build/$BIN.exe" "dist/$pkg/"
+          ldd "build/$BIN.exe" | awk '/\/ucrt64\// {print $3}' | sort -u | xargs -r -I{} cp {} "dist/$pkg/"
+          ls "dist/$pkg"
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md "dist/$pkg/"
+          cd dist && 7z a "$pkg.zip" "$pkg" > /dev/null
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-x64, path: dist/*.zip }
+
+  macos:
+    name: macos-universal
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      # One universal binary (Apple Silicon + Intel), linked to the libcurl and SQLite every Mac has
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DCURL_ROOT="$(xcrun --show-sdk-path)/usr" -DSQLite3_ROOT="$(xcrun --show-sdk-path)/usr"
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+          lipo -info "build/$BIN"
+      - name: Package
+        run: |
+          pkg="$BIN-macos-universal"
+          mkdir -p "dist/$pkg"
+          cp "build/$BIN" README.md LICENSE THIRD_PARTY_NOTICES.md "dist/$pkg/"
+          tar -C dist -czf "dist/$pkg.tar.gz" "$pkg"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos-universal, path: dist/*.tar.gz }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
