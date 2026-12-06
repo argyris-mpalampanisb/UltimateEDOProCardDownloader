@@ -4,6 +4,9 @@
 #include "config.h"
 
 #include <algorithm>
+#include <fstream>
+#include <stdexcept>
+#include <string>
 #include <system_error>
 
 namespace ucd {
@@ -18,6 +21,30 @@ Config::Config(fs::path path, std::size_t conc, const std::vector<IdRange>& extr
     tracker_file = edopro_path / "expansions" / ".hd_tracker.json";
     protected_ranges.assign(std::begin(DEFAULT_PROTECTED), std::end(DEFAULT_PROTECTED));
     protected_ranges.insert(protected_ranges.end(), extra_protected.begin(), extra_protected.end());
+    protect_file = edopro_path / PROTECT_FILE;
+    load_protect_file();
+}
+
+void Config::load_protect_file() {
+    std::error_code ec;
+    if (!fs::is_regular_file(protect_file, ec)) return;
+    std::ifstream in(protect_file);
+    if (!in) throw std::runtime_error("cannot read " + protect_file.string());
+    std::string line;
+    std::size_t lineno = 0;
+    while (std::getline(in, line)) {
+        ++lineno;
+        std::string_view spec(line);
+        if (const auto hash = spec.find('#'); hash != std::string_view::npos) spec = spec.substr(0, hash);
+        try {
+            for (const auto& r : parse_ranges(spec)) {
+                protected_ranges.push_back(r);
+                ++protect_file_ranges;
+            }
+        } catch (const std::invalid_argument& e) {
+            throw std::runtime_error(protect_file.string() + ":" + std::to_string(lineno) + ": " + e.what());
+        }
+    }
 }
 
 bool Config::is_protected(uint32_t id) const {

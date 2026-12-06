@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
     app.add_option("-i,--ids", ids, "Card IDs to download, comma-separated");
     app.add_option("-p,--protect", protect,
                    "More custom card IDs/ranges to never overwrite, e.g. \"88800000-88800999,12345678\" "
-                   "(77711000-77713999 is always protected)");
+                   "(77711000-77713999 and the IDs in expansions/protected_ids.txt are always protected)");
     app.add_flag("--variants", variants, "Copy official HD art to Anime/VG/Pre-Errata/reprint variants");
     app.set_version_flag("-V,--version", UCD_VERSION);
     CLI11_PARSE(app, argc, argv);
