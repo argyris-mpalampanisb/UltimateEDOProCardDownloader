@@ -73,6 +73,20 @@ static void test_files(const fs::path& tmp) {
 
     const auto [removed, kept] = config.clear_legacy_pics();
     CHECK(removed == 1 && kept == 1);
+
+    // expansions/protected_ids.txt: comments, blank lines, commas, ranges; a bad line names file:line
+    write_file_atomic(root / PROTECT_FILE, "# custom art\n100000140  # Dark Tuner\n\n513000004, 600000-600009\r\n");
+    Config with_file(root, 100, {});
+    CHECK(with_file.protect_file_ranges == 3);
+    CHECK(with_file.is_protected(100000140) && with_file.is_protected(513000004) && with_file.is_protected(600005));
+    CHECK(with_file.is_protected(77712016) && !with_file.is_protected(100000141));
+    write_file_atomic(root / PROTECT_FILE, "1\nabc\n");
+    bool bad = false;
+    try { Config broken(root, 100, {}); } catch (const std::runtime_error& e) {
+        bad = std::string(e.what()).find("protected_ids.txt:2") != std::string::npos;
+    }
+    CHECK(bad);
+    fs::remove(root / PROTECT_FILE);
     CHECK(fs::exists(config.legacy_pics_path / "77711001.jpg") && fs::exists(config.legacy_pics_path / "notes.txt"));
 
     // Deck lookup + parsing
