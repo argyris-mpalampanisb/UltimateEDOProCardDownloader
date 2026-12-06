@@ -128,6 +128,9 @@ ultimate-card-downloader --help                     # 📖 everything else
 - HTTPS certificates: on Linux the usual certificate bundles are found automatically (even by the static build),
   then EDOPro's own `cacert.pem`. `SSL_CERT_FILE` / `CURL_CA_BUNDLE` override it. Windows uses the system store.
 - Custom card IDs `77711000-77713999` are protected by default (the author's own sets; no official card uses them).
+- More protected IDs can go in `expansions/protected_ids.txt` (one ID or `start-end` range per line, `#` comments),
+  e.g. your own HD remakes of anime cards. They are never downloaded over, deleted by `--clean` or replaced by
+  variant copies.
 
 </details>
 

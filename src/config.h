@@ -18,6 +18,11 @@ namespace ucd {
 // these IDs; official cards sit right next to them, e.g. 77710579 and 77714963).
 inline constexpr IdRange DEFAULT_PROTECTED[] = {{77711000, 77713999}};
 
+// Optional list of more protected IDs, inside the EDOPro folder: one ID or range ("a-b") per line,
+// commas allowed, "#" starts a comment. For custom art on official/anime IDs (e.g. HD remakes of
+// anime cards) that must survive --clean, --force and variant copies.
+inline constexpr const char* PROTECT_FILE = "expansions/protected_ids.txt";
+
 // Images at least this wide are treated as HD (EDOPro's own images are 177 px wide;
 // YGOPRODeck's are 813 px, Rush 421 px, Field art 624 px).
 inline constexpr uint32_t HD_MIN_WIDTH = 400;
@@ -38,6 +43,8 @@ public:
     fs::path legacy_pics_path;   // expansions/pics: where older downloaders saved images
     fs::path legacy_field_path;  // expansions/pics/field
     fs::path tracker_file;      // expansions/.hd_tracker.json
+    fs::path protect_file;      // expansions/protected_ids.txt (optional)
+    std::size_t protect_file_ranges = 0;  // IDs/ranges read from protect_file
     std::size_t concurrency;
     double rate = 0;  // max image requests per second, 0 = unlimited (backs off on HTTP 403/429)
     std::vector<IdRange> protected_ranges;
@@ -52,6 +59,7 @@ public:
     std::optional<fs::path> find_deck(const std::string& name_or_path) const;
 
 private:
+    void load_protect_file();
     void wipe_dir(const fs::path& dir, std::size_t& removed, std::size_t& kept) const;
 };
 
