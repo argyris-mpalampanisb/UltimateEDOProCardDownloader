@@ -14,9 +14,10 @@
 namespace ucd {
 
 // Card IDs that belong to custom cards. Their images are never deleted by --clean and never
-// overwritten by a download. 77711000-77713999: the author's custom sets (no official card uses
-// these IDs; official cards sit right next to them, e.g. 77710579 and 77714963).
-inline constexpr IdRange DEFAULT_PROTECTED[] = {{77711000, 77713999}};
+// overwritten by a download. 77711000-77713999 and 77715000-77719999: the author's custom sets (no
+// official card uses these IDs; official cards sit right next to them, e.g. 77710579, 77714963 and
+// 77723643, so 77714xxx is NOT protected by default).
+inline constexpr IdRange DEFAULT_PROTECTED[] = {{77711000, 77713999}, {77715000, 77719999}};
 
 // Optional list of more protected IDs, inside the EDOPro folder: one ID or range ("a-b") per line,
 // commas allowed, "#" starts a comment. For custom art on official/anime IDs (e.g. HD remakes of
