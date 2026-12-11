@@ -10,6 +10,9 @@
 #include "config.h"
 #include "tracker.h"
 #include "util.h"
+#include "variants.h"
+
+#include <sqlite3.h>
 
 using namespace ucd;
 
@@ -110,10 +113,58 @@ static void test_files(const fs::path& tmp) {
     fs::remove_all(root);
 }
 
+// Variant art: own pictures are kept, --variants-replace-own saves them first, --restore-variants undoes copies
+static void test_variants(const fs::path& tmp) {
+    const fs::path root = tmp / "edopro-variants";
+    fs::remove_all(root);
+    fs::create_directories(root / "expansions");
+    sqlite3* db = nullptr;
+    CHECK(sqlite3_open((root / "expansions" / "t.cdb").string().c_str(), &db) == SQLITE_OK);
+    sqlite3_exec(db,
+                 "CREATE TABLE datas(id integer primary key,ot,alias,setcode,type,atk,def,level,race,attribute,category);"
+                 "CREATE TABLE texts(id integer primary key,name,desc);"
+                 "INSERT INTO datas VALUES(100,3,0,0,17,0,0,0,0,0,0),(101,3,100,0,17,0,0,0,0,0,0),"
+                 "(102,3,100,0,17,0,0,0,0,0,0);"
+                 "INSERT INTO texts VALUES(100,'A',''),(101,'A',''),(102,'A','');",
+                 nullptr, nullptr, nullptr);
+    sqlite3_close(db);
+    Config config(root, 100, {});
+    const auto png = [](unsigned w) {
+        std::string s("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\0\0\0\x04\xa1", 24);
+        s[18] = static_cast<char>(w >> 8);
+        s[19] = static_cast<char>(w & 0xff);
+        return s;
+    };
+    const auto hd = png(813) + "main art", own = png(177) + "alternate art";
+    const auto pic = [&](uint32_t id) { return config.pics_path / (std::to_string(id) + ".jpg"); };
+    const auto read = [](const fs::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    fs::create_directories(config.pics_path);
+    write_file_atomic(pic(100), hd);
+    write_file_atomic(pic(101), own);
+    const auto cards = load_card_db(config);
+
+    auto r = apply_variant_art(config, cards);  // default: only cards without a picture
+    CHECK(r.copied == 1 && r.kept_own == 1 && read(pic(102)) == hd && read(pic(101)) == own);
+
+    r = apply_variant_art(config, cards, VariantOptions{true});  // replace own, saving it first
+    const auto saved = config.pics_path / VARIANT_ORIGINALS_DIR / "101.jpg";
+    CHECK(r.copied == 1 && r.backed_up == 1 && read(pic(101)) == hd && read(saved) == own);
+
+    const auto rr = restore_variant_originals(config, cards);
+    CHECK(rr.restored == 1 && rr.moved_aside == 1);
+    CHECK(read(pic(101)) == own && !fs::exists(saved) && read(pic(100)) == hd);
+    CHECK(!fs::exists(pic(102)) && read(config.pics_path / VARIANT_COPIES_DIR / "102.jpg") == hd);
+    fs::remove_all(root);
+}
+
 int main() {
     test_strings();
     test_card_list();
     test_files(fs::temp_directory_path() / ("ucd-tests-" + std::to_string(today())));
+    test_variants(fs::temp_directory_path());
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

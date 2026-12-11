@@ -29,14 +29,35 @@ CardDb load_card_db(const Config& config);
 // cards, but its image server has art for many of them, so these are downloaded directly.
 std::vector<uint32_t> rush_ids(const Config& config, const CardDb& db);
 
+// Folders (inside pics/ and expansions/pics/) for a card's own pictures replaced by --variants-replace-own,
+// and for copies moved aside by --restore-variants.
+inline constexpr const char* VARIANT_ORIGINALS_DIR = "variant_originals";
+inline constexpr const char* VARIANT_COPIES_DIR = "variant_copies";
+
+struct VariantOptions {
+    bool replace_own = false;  // also replace a card's own lower-res picture (saved to variant_originals/ first)
+};
+
 struct VariantReport {
     std::size_t copied = 0, by_alias = 0, by_name = 0;
+    std::size_t kept_own = 0;   // cards that kept their own (lower-res) artwork
+    std::size_t backed_up = 0;  // own pictures saved to variant_originals/ before being replaced
 };
 
 // For every card without HD art, copies HD art from (in order) its alias, a card with the same
 // name, or a card with the same name minus a "(Anime)"/"(VG)"/... tag. Rush cards only take
-// Rush art. Tokens and protected IDs are skipped; HD images are never replaced. Each copy is
-// logged in variant_art_log.csv next to the images.
-VariantReport apply_variant_art(const Config& config, const CardDb& db);
+// Rush art. Tokens and protected IDs are skipped; HD images are never replaced, and neither is
+// a card's own lower-res picture (anime art, alternate art) unless options.replace_own is set.
+// Each copy is logged in variant_art_log.csv next to the images.
+VariantReport apply_variant_art(const Config& config, const CardDb& db, const VariantOptions& options = {});
+
+struct RestoreReport {
+    std::size_t restored = 0;     // originals put back from variant_originals/
+    std::size_t moved_aside = 0;  // copies moved to variant_copies/ (EDOPro downloads the card's own art again)
+};
+
+// Undoes earlier variant copies: every picture byte-identical to the HD art it would be copied
+// from gets its saved original back, or is moved aside when no original was saved.
+RestoreReport restore_variant_originals(const Config& config, const CardDb& db);
 
 }  // namespace ucd

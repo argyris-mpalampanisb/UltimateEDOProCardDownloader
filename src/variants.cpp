@@ -89,60 +89,126 @@ std::vector<uint32_t> rush_ids(const Config& config, const CardDb& db) {
     return ids;
 }
 
-VariantReport apply_variant_art(const Config& config, const CardDb& cards) {
-    // Folders checked for HD images, in EDOPro's priority order.
-    const fs::path dirs[] = {config.legacy_pics_path, config.pics_path};
-    const std::unordered_set<uint32_t> existing[] = {list_image_ids(dirs[0]), list_image_ids(dirs[1])};
+namespace {
 
-    auto file_of = [](uint32_t id) { return std::to_string(id) + ".jpg"; };
+std::string file_of(uint32_t id) { return std::to_string(id) + ".jpg"; }
 
-    // HD image for every card that has one. Only headers of files that exist are read, on every core.
-    struct Candidate {
-        uint32_t id;
-        fs::path paths[2];
-        int hd_dir = -1;
-    };
-    std::vector<Candidate> candidates;
-    for (const auto& kv : cards) {
-        Candidate c{kv.first, {}, -1};
-        bool any = false;
-        for (int d = 0; d < 2; ++d) {
-            if (existing[d].count(kv.first)) {
-                c.paths[d] = dirs[d] / file_of(kv.first);
-                any = true;
-            }
-        }
-        if (any) candidates.push_back(std::move(c));
-    }
-    parallel_for(candidates.size(), [&](std::size_t i) {
-        auto& c = candidates[i];
-        for (int d = 0; d < 2; ++d) {
-            if (!c.paths[d].empty() && image_width(c.paths[d]) >= HD_MIN_WIDTH) {
-                c.hd_dir = d;
-                return;
-            }
-        }
-    });
+// Which cards have HD art, and which HD card each variant can take its art from.
+struct ArtIndex {
+    const CardDb& cards;
+    fs::path dirs[2];                          // expansions/pics, pics (EDOPro's priority order)
+    std::unordered_set<uint32_t> existing[2];  // IDs with any image in each folder
     std::unordered_map<uint32_t, fs::path> hd;
-    hd.reserve(candidates.size());
-    for (auto& c : candidates) {
-        if (c.hd_dir >= 0) hd.emplace(c.id, std::move(c.paths[c.hd_dir]));
+    std::map<std::pair<std::string, bool>, uint32_t> by_name;
+
+    ArtIndex(const Config& config, const CardDb& db) : cards(db) {
+        dirs[0] = config.legacy_pics_path;
+        dirs[1] = config.pics_path;
+        existing[0] = list_image_ids(dirs[0]);
+        existing[1] = list_image_ids(dirs[1]);
+
+        // HD image for every card that has one. Only headers of files that exist are read, on every core.
+        struct Candidate {
+            uint32_t id;
+            fs::path paths[2];
+            int hd_dir = -1;
+        };
+        std::vector<Candidate> candidates;
+        for (const auto& kv : cards) {
+            Candidate c{kv.first, {}, -1};
+            bool any = false;
+            for (int d = 0; d < 2; ++d) {
+                if (existing[d].count(kv.first)) {
+                    c.paths[d] = dirs[d] / file_of(kv.first);
+                    any = true;
+                }
+            }
+            if (any) candidates.push_back(std::move(c));
+        }
+        parallel_for(candidates.size(), [&](std::size_t i) {
+            auto& c = candidates[i];
+            for (int d = 0; d < 2; ++d) {
+                if (!c.paths[d].empty() && image_width(c.paths[d]) >= HD_MIN_WIDTH) {
+                    c.hd_dir = d;
+                    return;
+                }
+            }
+        });
+        hd.reserve(candidates.size());
+        for (auto& c : candidates) {
+            if (c.hd_dir >= 0) hd.emplace(c.id, std::move(c.paths[c.hd_dir]));
+        }
+
+        // Card with HD art per (lowercase name, is Rush), preferring the main artwork (alias 0),
+        // then the lowest ID (so the result doesn't depend on hash order).
+        std::vector<uint32_t> hd_ids;
+        hd_ids.reserve(hd.size());
+        for (const auto& kv : hd) hd_ids.push_back(kv.first);
+        std::sort(hd_ids.begin(), hd_ids.end());
+        for (const auto id : hd_ids) {
+            const auto& card = cards.at(id);
+            auto key = std::make_pair(to_lower_ascii(card.name), is_rush(card));
+            const auto it = by_name.find(key);
+            if (it == by_name.end()) by_name.emplace(std::move(key), id);
+            else if (card.alias == 0 && cards.at(it->second).alias != 0) it->second = id;
+        }
     }
 
-    // Card with HD art per (lowercase name, is Rush), preferring the main artwork (alias 0),
-    // then the lowest ID (so the result doesn't depend on hash order).
-    std::vector<uint32_t> hd_ids;
-    hd_ids.reserve(hd.size());
-    for (const auto& kv : hd) hd_ids.push_back(kv.first);
-    std::sort(hd_ids.begin(), hd_ids.end());
-    std::map<std::pair<std::string, bool>, uint32_t> by_name;
-    for (const auto id : hd_ids) {
+    bool has_own_image(uint32_t id) const { return existing[0].count(id) || existing[1].count(id); }
+
+    // The HD card whose art `id` would take (0 = none): its alias, a card with the same name, or the same name
+    // minus an "(Anime)"-style tag. Rush cards only take Rush art; everything else only OCG/TCG art.
+    std::pair<uint32_t, bool> source_of(uint32_t id) const {
         const auto& card = cards.at(id);
-        auto key = std::make_pair(to_lower_ascii(card.name), is_rush(card));
-        const auto it = by_name.find(key);
-        if (it == by_name.end()) by_name.emplace(std::move(key), id);
-        else if (card.alias == 0 && cards.at(it->second).alias != 0) it->second = id;
+        const bool rush = is_rush(card);
+        const auto same_kind = [&](uint32_t src) {
+            const auto it = cards.find(src);
+            return it != cards.end() && is_rush(it->second) == rush;
+        };
+        const auto name = to_lower_ascii(card.name);
+        uint32_t source = 0;
+        bool by_alias = false;
+        if (card.alias != 0 && card.alias != id && hd.count(card.alias) && same_kind(card.alias)) {
+            source = card.alias;
+            by_alias = true;
+        } else if (auto it = by_name.find({name, rush}); it != by_name.end()) {
+            source = it->second;
+        } else if (auto base = strip_suffix(name)) {
+            if (auto it2 = by_name.find({std::string(*base), rush}); it2 != by_name.end()) source = it2->second;
+        }
+        return {source == id ? 0 : source, by_alias};
     }
+};
+
+bool same_bytes(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    const auto size = fs::file_size(a, ec);
+    if (ec || size != fs::file_size(b, ec) || ec) return false;
+    std::ifstream fa(a, std::ios::binary), fb(b, std::ios::binary);
+    std::vector<char> ba(1 << 16), bb(1 << 16);
+    while (fa && fb) {
+        fa.read(ba.data(), static_cast<std::streamsize>(ba.size()));
+        fb.read(bb.data(), static_cast<std::streamsize>(bb.size()));
+        if (fa.gcount() != fb.gcount() || !std::equal(ba.begin(), ba.begin() + fa.gcount(), bb.begin())) return false;
+    }
+    return fa.eof() && fb.eof();
+}
+
+// Moves a file, replacing the target (rename, or copy + remove across file systems).
+void move_file(const fs::path& from, const fs::path& to) {
+    fs::create_directories(to.parent_path());
+    std::error_code ec;
+    fs::rename(from, to, ec);
+    if (ec) {
+        fs::copy_file(from, to, fs::copy_options::overwrite_existing);
+        fs::remove(from);
+    }
+}
+
+}  // namespace
+
+VariantReport apply_variant_art(const Config& config, const CardDb& cards, const VariantOptions& options) {
+    const ArtIndex index(config, cards);
 
     std::vector<uint32_t> targets;
     targets.reserve(cards.size());
@@ -154,29 +220,29 @@ VariantReport apply_variant_art(const Config& config, const CardDb& cards) {
 
     for (const auto id : targets) {
         const auto& card = cards.at(id);
-        if (hd.count(id) || (card.type & TYPE_TOKEN) || config.is_protected(id)) continue;
+        if (index.hd.count(id) || (card.type & TYPE_TOKEN) || config.is_protected(id)) continue;
+        const auto [source, by_alias] = index.source_of(id);
+        if (source == 0) continue;
 
-        // Rush cards only take Rush art; everything else only takes OCG/TCG art.
-        const bool rush = is_rush(card);
-        const auto same_kind = [&](uint32_t src) {
-            const auto it = cards.find(src);
-            return it != cards.end() && is_rush(it->second) == rush;
-        };
-        const auto name = to_lower_ascii(card.name);
-        uint32_t source = 0;
-        bool by_alias = false;
-        if (card.alias != 0 && hd.count(card.alias) && same_kind(card.alias)) {
-            source = card.alias;
-            by_alias = true;
-        } else if (auto it = by_name.find({name, rush}); it != by_name.end()) {
-            source = it->second;
-        } else if (auto base = strip_suffix(name)) {
-            if (auto it2 = by_name.find({std::string(*base), rush}); it2 != by_name.end()) source = it2->second;
+        // A card's own (lower-res) picture is its real artwork, e.g. an anime card or an alternate art that
+        // YGOPRODeck doesn't have: keep it, unless asked to replace it (then save it to variant_originals/).
+        if (index.has_own_image(id)) {
+            if (!options.replace_own) {
+                ++report.kept_own;
+                continue;
+            }
+            for (int d = 0; d < 2; ++d) {
+                if (!index.existing[d].count(id)) continue;
+                const auto own = index.dirs[d] / file_of(id);
+                const auto backup = index.dirs[d] / VARIANT_ORIGINALS_DIR / file_of(id);
+                if (fs::exists(backup)) fs::remove(own);
+                else move_file(own, backup);
+                ++report.backed_up;
+            }
         }
-        if (source == 0 || source == id) continue;
 
         // Copy next to the source image, so the copy lives wherever the HD art lives.
-        const auto& src = hd.at(source);
+        const auto& src = index.hd.at(source);
         const auto dir = src.parent_path();
         fs::copy_file(src, dir / file_of(id), fs::copy_options::overwrite_existing);
 
@@ -196,6 +262,41 @@ VariantReport apply_variant_art(const Config& config, const CardDb& cards) {
 
         ++report.copied;
         ++(by_alias ? report.by_alias : report.by_name);
+    }
+    return report;
+}
+
+RestoreReport restore_variant_originals(const Config& config, const CardDb& cards) {
+    const ArtIndex index(config, cards);
+    std::vector<uint32_t> ids;
+    for (int d = 0; d < 2; ++d) {
+        for (const auto id : index.existing[d]) {
+            if (cards.count(id)) ids.push_back(id);
+        }
+    }
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+
+    RestoreReport report;
+    for (const auto id : ids) {
+        if ((cards.at(id).type & TYPE_TOKEN) || config.is_protected(id)) continue;
+        const auto source = index.source_of(id).first;
+        if (source == 0) continue;
+        const auto& src = index.hd.at(source);
+        for (int d = 0; d < 2; ++d) {
+            if (!index.existing[d].count(id)) continue;
+            const auto file = index.dirs[d] / file_of(id);
+            if (!same_bytes(file, src)) continue;  // its own art (or a newer download): keep it
+            const auto backup = index.dirs[d] / VARIANT_ORIGINALS_DIR / file_of(id);
+            if (fs::exists(backup)) {
+                move_file(backup, file);
+                ++report.restored;
+            } else {
+                // No saved original: move the copy aside, so EDOPro downloads the card's own picture again.
+                move_file(file, index.dirs[d] / VARIANT_COPIES_DIR / file_of(id));
+                ++report.moved_aside;
+            }
+        }
     }
     return report;
 }

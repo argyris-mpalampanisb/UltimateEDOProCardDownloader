@@ -83,7 +83,8 @@ Run it with no options for the **interactive mode**:
 | `/allfields` | 🌄 All Field Spell art |
 | `/deck <name>` | 🃏 One deck (`deck/<name>.ydk`, or any path) |
 | `/ids <123,456>` | 🔢 Specific card IDs |
-| `/variants` | 🎭 Copy HD art to Anime/VG/reprint versions |
+| `/variants` | 🎭 Copy HD art to Anime/VG/reprint versions that have no picture (their own art is kept) |
+| `/restorevariants` | ↩️ Undo earlier variant copies and bring back each card's own art |
 | `/clean` | 🧹 Re-download everything and replace old images (custom cards stay) |
 | *any text* | 🔍 Search by card name, e.g. `dark magician` |
 | `/quit` | 👋 Bye! |
@@ -95,6 +96,7 @@ ultimate-card-downloader --all-cards --all-fields   # 🖼️ everything new + v
 ultimate-card-downloader -d "My Deck"               # 🃏 one deck
 ultimate-card-downloader -i 89631139,46986414       # 🔢 specific IDs
 ultimate-card-downloader --variants                 # 🎭 only variant art
+ultimate-card-downloader --restore-variants         # ↩️ undo old variant copies (own art comes back)
 ultimate-card-downloader --clean                    # 🧹 fresh start
 ultimate-card-downloader --rate 20                  # 🐢 at most 20 requests per second
 ultimate-card-downloader --protect 88800000-88800999  # 🛡️ protect your own custom cards
@@ -122,7 +124,13 @@ ultimate-card-downloader --help                     # 📖 everything else
   prefers that folder over `pics`, so old copies there would hide your new images. Normal runs delete an old copy
   there whenever they download a newer one.
 - The download state lives in `expansions/.hd_tracker.json`, compatible with the older downloaders.
-- Every variant-art copy is listed in `variant_art_log.csv` next to the images. Delete those files to undo.
+- Every variant-art copy is listed in `variant_art_log.csv` next to the images.
+- Variant art only fills cards that have **no picture at all**. A card's own lower-res picture (the original anime
+  art, or an alternate artwork YGOPRODeck doesn't have) is its real artwork and is kept. `--variants-replace-own`
+  replaces those too, saving each original to `pics/variant_originals/` first.
+- `--restore-variants` undoes copies made by older versions (or by `--variants-replace-own`): a picture that is
+  byte-identical to the art it would be copied from gets its saved original back; without one, the copy is moved to
+  `pics/variant_copies/` (nothing is deleted) and EDOPro downloads the card's own picture again.
 - YGOPRODeck allows 20 API requests per second. This tool makes **one** API request per run (or one per search);
   the images come from their image server.
 - HTTPS certificates: on Linux the usual certificate bundles are found automatically (even by the static build),
