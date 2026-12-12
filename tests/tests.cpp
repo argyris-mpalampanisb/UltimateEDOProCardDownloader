@@ -8,6 +8,7 @@
 
 #include "api.h"
 #include "config.h"
+#include "downloader.h"
 #include "tracker.h"
 #include "util.h"
 #include "variants.h"
@@ -110,6 +111,29 @@ static void test_files(const fs::path& tmp) {
     }
     Tracker t(config);
     CHECK(!t.is_downloaded({2, false}) && t.is_recently_missing({2, false}));
+
+    // AI upscales: a JPEG comment starting with UPSCALED_TAG marks them; they are queued for the real scan
+    const auto jpeg = [](uint16_t width, std::string_view comment) {
+        std::string j("\xFF\xD8", 2);
+        if (!comment.empty()) {
+            const auto len = static_cast<uint16_t>(comment.size() + 2);
+            j += std::string("\xFF\xFE", 2) + char(len >> 8) + char(len & 0xFF) + std::string(comment);
+        }
+        j += std::string("\xFF\xC0\x00\x11\x08\x04\xA1", 7) + char(width >> 8) + char(width & 0xFF);
+        j.append(16, '\0');
+        return j;
+    };
+    fs::create_directories(config.pics_path);
+    write_file_atomic(config.pics_path / "5.jpg", jpeg(813, ""));
+    write_file_atomic(config.pics_path / "6.jpg", jpeg(813, "UCD-UPSCALED Real_HAT_GAN_sharper"));
+    write_file_atomic(config.pics_path / "7.jpg", jpeg(177, ""));
+    write_file_atomic(config.pics_path / "8.jpg", jpeg(813, "made with some editor"));
+    CHECK(image_width(config.pics_path / "6.jpg") == 813);
+    CHECK(image_info(config.pics_path / "6.jpg").upscaled && !image_info(config.pics_path / "8.jpg").upscaled);
+    const std::vector<DownloadItem> items{{5, false}, {6, false}, {7, false}, {8, false}};
+    const auto sel = select_downloads(config, t, items, false);
+    CHECK(sel.already_hd == 2 && sel.upscaled == 1);
+    CHECK((sel.to_download == std::vector<DownloadItem>{{6, false}, {7, false}}));
     fs::remove_all(root);
 }
 

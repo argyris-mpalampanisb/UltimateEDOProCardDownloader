@@ -68,6 +68,7 @@ Progress: 9120/18100 (50%)  118 img/s  1473.9 MB  ETA 1m16s
 | 📁 **Straight into `pics/`** | No more cut-and-paste. Old low-res images are replaced, and images already in HD are skipped |
 | ⚡ **Rush Duel art** | YGOPRODeck's API doesn't list Rush cards, so the IDs come from EDOPro's own databases |
 | 🎭 **Anime / VG / Manga / reprints** | Official HD art copied onto EDOPro's unofficial versions: by alias, by exact name, or by name without "(Anime)" |
+| 🤖 **AI upscales welcome** | Upscaled your low-res pictures? Tag them `UCD-UPSCALED` and they stay until YGOPRODeck has the real scan, which then replaces them |
 | 🛡️ **Custom cards are untouchable** | Protected IDs are never overwritten or deleted. Add your own with `--protect` |
 | 🃏 **Decks and search** | Download a single deck, a list of IDs, or anything whose name matches `blue-eyes` |
 | 🔁 **Remembers everything** | Missing art is asked for again after 30 days, in case YGOPRODeck adds it |
@@ -140,6 +141,12 @@ ultimate-card-downloader --help                     # 📖 everything else
 - More protected IDs can go in `expansions/protected_ids.txt` (one ID or `start-end` range per line, `#` comments),
   e.g. your own HD remakes of anime cards. They are never downloaded over, deleted by `--clean` or replaced by
   variant copies.
+- **AI-upscaled pictures:** an upscale of EDOPro's 177-pixel image is wide enough to pass as HD, so it needs a tag:
+  a JPEG comment (COM segment) that starts with `UCD-UPSCALED`, e.g. `UCD-UPSCALED Real_HAT_GAN_sharper`. Tagged
+  pictures are queued every run like low-res ones: a real scan from YGOPRODeck replaces them (its text is real; an
+  upscaler invents letters it can't read), and a 404 leaves the upscale in place (remembered for 30 days as usual).
+  Adding the tag never re-encodes the image: insert `FF FE <length> UCD-UPSCALED ...` right after the `FF D8` start
+  marker. Untagged pictures 400 px or wider still count as HD and are skipped.
 
 </details>
 

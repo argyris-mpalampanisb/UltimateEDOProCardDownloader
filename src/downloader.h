@@ -25,12 +25,14 @@ struct DownloadReport {
 struct Selection {
     std::vector<DownloadItem> to_download;
     std::size_t already_hd = 0;     // HD image already on disk
+    std::size_t upscaled = 0;       // AI upscales (UPSCALED_TAG) queued to look for the real scan
     std::size_t known_missing = 0;  // YGOPRODeck had no image recently
     std::size_t protected_ids = 0;  // custom cards, never touched
 };
 
 // Picks what needs downloading. An image is skipped when an HD copy is already in pics/
-// (or expansions/pics/); EDOPro's own low-resolution images are replaced.
+// (or expansions/pics/); EDOPro's own low-resolution images are replaced. AI upscales (UPSCALED_TAG)
+// are queued too: the real scan replaces them, a 404 leaves them alone.
 Selection select_downloads(const Config& config, Tracker& tracker, const std::vector<DownloadItem>& items,
                            bool force);
 

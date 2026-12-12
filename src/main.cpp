@@ -102,6 +102,7 @@ bool download(Session& s, const std::vector<DownloadItem>& items, bool force,
               const std::unordered_set<uint32_t>* listed = nullptr) {
     const auto sel = select_downloads(s.config, s.tracker, items, force);
     std::cout << sel.to_download.size() << " images to download";
+    if (sel.upscaled) std::cout << " (" << sel.upscaled << " are AI upscales: replaced only if the real scan exists)";
     if (sel.already_hd) std::cout << ", " << sel.already_hd << " already in HD";
     if (sel.known_missing) std::cout << ", " << sel.known_missing << " not on YGOPRODeck (checked again later)";
     if (sel.protected_ids) std::cout << ", " << sel.protected_ids << " protected custom cards skipped";

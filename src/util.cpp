@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Argyris Mpalampanis
 // EDOPro Ultimate Card Downloader: https://github.com/argyris-mpalampanisb/UltimateEDOProCardDownloader
 #include "util.h"
+#include "config.h"  // UPSCALED_TAG
 
 #include <algorithm>
 #include <atomic>
@@ -84,39 +85,56 @@ std::optional<std::string_view> strip_suffix(std::string_view name) {
     return base;
 }
 
-uint32_t image_width(const fs::path& path) {
+ImageInfo image_info(const fs::path& path) {
+    ImageInfo info;
     // C stdio is much lighter than std::ifstream for tens of thousands of tiny reads.
 #ifdef _WIN32
     std::FILE* f = _wfopen(path.c_str(), L"rb");
 #else
     std::FILE* f = std::fopen(path.c_str(), "rb");
 #endif
-    if (!f) return 0;
+    if (!f) return info;
     struct Closer { std::FILE* f; ~Closer() { std::fclose(f); } } closer{f};
 
     // One read covers the header of almost every JPEG; longer EXIF blocks fall back to seeking.
     unsigned char buf[4096];
     const std::size_t n = std::fread(buf, 1, sizeof buf, f);
-    if (n < 24) return 0;
+    if (n < 24) return info;
     if (buf[0] == 0x89 && buf[1] == 'P' && buf[2] == 'N' && buf[3] == 'G') {
-        return (uint32_t{buf[16]} << 24) | (uint32_t{buf[17]} << 16) | (uint32_t{buf[18]} << 8) | buf[19];
+        info.width = (uint32_t{buf[16]} << 24) | (uint32_t{buf[17]} << 16) | (uint32_t{buf[18]} << 8) | buf[19];
+        return info;
     }
-    if (buf[0] != 0xFF || buf[1] != 0xD8) return 0;
+    if (buf[0] != 0xFF || buf[1] != 0xD8) return info;
+
+    // Reads len bytes at pos, from the buffer when possible.
+    const auto read_at = [&](long pos, unsigned char* out, std::size_t len) {
+        if (pos + static_cast<long>(len) <= static_cast<long>(n)) {
+            std::memcpy(out, buf + pos, len);
+            return true;
+        }
+        return std::fseek(f, pos, SEEK_SET) == 0 && std::fread(out, 1, len, f) == len;
+    };
 
     // Walk the JPEG segments up to the frame header (SOF0/1/2) without reading image data.
     long pos = 2;
     for (int i = 0; i < 64; ++i) {
         unsigned char seg[9];
-        if (pos + 9 <= static_cast<long>(n)) {
-            std::memcpy(seg, buf + pos, 9);
-        } else if (std::fseek(f, pos, SEEK_SET) != 0 || std::fread(seg, 1, 9, f) != 9) {
-            return 0;
+        if (!read_at(pos, seg, 9) || seg[0] != 0xFF) return info;
+        if (seg[1] == 0xC0 || seg[1] == 0xC1 || seg[1] == 0xC2) {
+            info.width = (uint32_t{seg[7]} << 8) | seg[8];
+            return info;
         }
-        if (seg[0] != 0xFF) return 0;
-        if (seg[1] == 0xC0 || seg[1] == 0xC1 || seg[1] == 0xC2) return (uint32_t{seg[7]} << 8) | seg[8];
-        pos += 2 + ((long{seg[2]} << 8) | seg[3]);
+        const long len = (long{seg[2]} << 8) | seg[3];
+        if (seg[1] == 0xFE && len - 2 >= static_cast<long>(UPSCALED_TAG.size())) {  // COM: comment
+            unsigned char text[UPSCALED_TAG.size()];
+            if (read_at(pos + 4, text, sizeof text) &&
+                std::string_view(reinterpret_cast<const char*>(text), sizeof text) == UPSCALED_TAG) {
+                info.upscaled = true;
+            }
+        }
+        pos += 2 + len;
     }
-    return 0;
+    return info;
 }
 
 void parallel_for(std::size_t count, const std::function<void(std::size_t)>& fn) {
