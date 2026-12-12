@@ -127,7 +127,8 @@ ultimate-card-downloader --help                     # 📖 everything else
   the images come from their image server.
 - HTTPS certificates: on Linux the usual certificate bundles are found automatically (even by the static build),
   then EDOPro's own `cacert.pem`. `SSL_CERT_FILE` / `CURL_CA_BUNDLE` override it. Windows uses the system store.
-- Custom card IDs `77711000-77713999` are protected by default (the author's own sets; no official card uses them).
+- Custom card IDs `77711000-77713999` and `77715000-77719999` are protected by default (the author's own sets; no official card
+  uses them; `77714xxx` is skipped because the official "Yasha, the Skeletal Mayakashi" is `77714963`).
 - More protected IDs can go in `expansions/protected_ids.txt` (one ID or `start-end` range per line, `#` comments),
   e.g. your own HD remakes of anime cards. They are never downloaded over, deleted by `--clean` or replaced by
   variant copies.
