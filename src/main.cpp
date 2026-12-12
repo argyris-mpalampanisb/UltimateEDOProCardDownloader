@@ -31,6 +31,7 @@ struct Session {
     Tracker& tracker;
     bool force;
     std::optional<CardDb> db;  // loaded on first use
+    VariantOptions variant_options{};
 
     const CardDb& card_db() {
         if (!db) db = load_card_db(config);
@@ -72,13 +73,27 @@ Collected collect(Session& s, bool cards, bool fields) {
 }
 
 void run_variants(Session& s) {
-    std::cout << "Copying official HD art to Anime/VG/reprint variants...\n";
+    std::cout << "Copying official HD art to Anime/VG/reprint variants without a picture...\n";
     try {
-        const auto r = apply_variant_art(s.config, s.card_db());
+        const auto r = apply_variant_art(s.config, s.card_db(), s.variant_options);
         std::cout << "Variant art: " << r.copied << " images copied (" << r.by_alias << " by alias, " << r.by_name
-                  << " by name).\n";
+                  << " by name)";
+        if (r.kept_own) std::cout << ", " << r.kept_own << " cards kept their own artwork";
+        if (r.backed_up) std::cout << ", " << r.backed_up << " own pictures saved to " << VARIANT_ORIGINALS_DIR << "/";
+        std::cout << ".\n";
     } catch (const std::exception& e) {
         std::cerr << "Variant art failed: " << e.what() << "\n";
+    }
+}
+
+void run_restore(Session& s) {
+    std::cout << "Undoing earlier variant-art copies...\n";
+    try {
+        const auto r = restore_variant_originals(s.config, s.card_db());
+        std::cout << "Restored " << r.restored << " original pictures; " << r.moved_aside << " copies moved to "
+                  << VARIANT_COPIES_DIR << "/ (EDOPro downloads those cards' own art again).\n";
+    } catch (const std::exception& e) {
+        std::cerr << "Restore failed: " << e.what() << "\n";
     }
 }
 
@@ -137,7 +152,8 @@ void print_help() {
                  "  /allfields      all Field Spell art\n"
                  "  /deck <name>    the cards of a deck (deck/<name>.ydk, or a path)\n"
                  "  /ids <1,2,3>    specific card IDs\n"
-                 "  /variants       copy HD art to Anime/VG/reprint variants\n"
+                 "  /variants       copy HD art to Anime/VG/reprint variants without a picture\n"
+                 "  /restorevariants undo earlier variant copies (bring back their own art)\n"
                  "  /clean          re-download everything, replacing old images\n"
                  "  /help, /quit\n"
                  "  anything else   search card names (e.g. \"blue-eyes\")\n";
@@ -158,6 +174,7 @@ void interactive(Session& s) {
             if (input == "/help") print_help();
             else if (input == "/clean") clean(s);
             else if (input == "/variants") run_variants(s);
+            else if (input == "/restorevariants") run_restore(s);
             else if (input == "/allcards") download_everything(s, true, false, s.force, true);
             else if (input == "/allfields") download_everything(s, false, true, s.force, false);
             else if (input.rfind("/deck ", 0) == 0) {
@@ -192,6 +209,7 @@ int main(int argc, char** argv) {
                  "This is free software, and comes with ABSOLUTELY NO WARRANTY."};
     std::string edopro_path = ".";
     bool all_cards = false, all_fields = false, force = false, do_clean = false, variants = false;
+    bool replace_own = false, restore_variants = false;
     std::size_t concurrency = 100;
     double rate = 0;
     std::string deck, ids, protect;
@@ -210,7 +228,12 @@ int main(int argc, char** argv) {
     app.add_option("-p,--protect", protect,
                    "More custom card IDs/ranges to never overwrite, e.g. \"88800000-88800999,12345678\" "
                    "(77711000-77713999, 77715000-77719999 and the IDs in expansions/protected_ids.txt are always protected)");
-    app.add_flag("--variants", variants, "Copy official HD art to Anime/VG/Pre-Errata/reprint variants");
+    app.add_flag("--variants", variants,
+                 "Copy official HD art to Anime/VG/Pre-Errata/reprint variants that have no picture of their own");
+    app.add_flag("--variants-replace-own", replace_own,
+                 "Variant art also replaces a card's own lower-res picture (saved to variant_originals/ first)");
+    app.add_flag("--restore-variants", restore_variants,
+                 "Undo earlier variant copies: put saved originals back, move other copies to variant_copies/");
     app.set_version_flag("-V,--version", UCD_VERSION);
     CLI11_PARSE(app, argc, argv);
 
@@ -227,6 +250,11 @@ int main(int argc, char** argv) {
         Tracker tracker(config);
         Session s{config, tracker, force, std::nullopt};
 
+        s.variant_options.replace_own = replace_own;
+        if (restore_variants) {
+            run_restore(s);
+            return 0;
+        }
         if (do_clean) {
             clean(s);
             return 0;
