@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <filesystem>
 #include <vector>
 
@@ -27,6 +28,11 @@ inline constexpr const char* PROTECT_FILE = "expansions/protected_ids.txt";
 // Images at least this wide are treated as HD (EDOPro's own images are 177 px wide;
 // YGOPRODeck's are 813 px, Rush 421 px, Field art 624 px).
 inline constexpr uint32_t HD_MIN_WIDTH = 400;
+
+// JPEG comment (COM segment) that marks an AI-upscaled picture, e.g. "UCD-UPSCALED Real_HAT_GAN_sharper".
+// Such a picture is wide enough to pass as HD, but the real scan is still fetched when YGOPRODeck
+// has it; until then (404) the upscale stays. Upscalers add the tag; a downloaded scan drops it.
+inline constexpr std::string_view UPSCALED_TAG = "UCD-UPSCALED";
 
 struct DownloadItem {
     uint32_t id;

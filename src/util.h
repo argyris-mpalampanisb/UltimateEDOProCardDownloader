@@ -35,8 +35,15 @@ std::vector<IdRange> parse_ranges(std::string_view spec);
 // "Dark Magician (Anime)" -> "Dark Magician". Empty if there is no trailing "(...)" tag.
 std::optional<std::string_view> strip_suffix(std::string_view name);
 
+// Header facts of a JPEG or PNG file, read without decoding. width = 0 if unreadable.
+struct ImageInfo {
+    uint32_t width = 0;
+    bool upscaled = false;  // JPEG comment starting with UPSCALED_TAG before the frame header
+};
+ImageInfo image_info(const fs::path& path);
+
 // Width in pixels of a JPEG or PNG file, read from its header only. 0 if unreadable.
-uint32_t image_width(const fs::path& path);
+inline uint32_t image_width(const fs::path& path) { return image_info(path).width; }
 
 // Runs fn(0..count-1) on all CPU cores (disk-bound header reads profit a lot on SSDs).
 void parallel_for(std::size_t count, const std::function<void(std::size_t)>& fn);

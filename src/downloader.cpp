@@ -193,7 +193,7 @@ Selection select_downloads(const Config& config, Tracker& tracker, const std::ve
     struct Check {
         std::size_t item;
         fs::path file;
-        bool hd = false;
+        ImageInfo info;
     };
     std::vector<Check> checks;
     std::unordered_set<uint64_t> seen;
@@ -219,17 +219,19 @@ Selection select_downloads(const Config& config, Tracker& tracker, const std::ve
                               : main.count(item.id) ? (item.is_field ? config.field_pics_path : config.pics_path)
                                                     : fs::path();
         if (dir.empty()) sel.to_download.push_back(item);
-        else checks.push_back({i, dir / (std::to_string(item.id) + ".jpg")});
+        else checks.push_back({i, dir / (std::to_string(item.id) + ".jpg"), {}});
     }
 
     // Pass 2: read image headers on every core. The file decides, not the tracker: images can be
-    // replaced or moved since the last run. EDOPro's own low-resolution images get replaced.
-    parallel_for(checks.size(), [&](std::size_t k) { checks[k].hd = image_width(checks[k].file) >= HD_MIN_WIDTH; });
+    // replaced or moved since the last run. EDOPro's own low-resolution images get replaced, and so do
+    // AI upscales once YGOPRODeck has the real scan (a 404 writes nothing, so the upscale stays).
+    parallel_for(checks.size(), [&](std::size_t k) { checks[k].info = image_info(checks[k].file); });
     for (const auto& c : checks) {
-        if (c.hd) {
+        if (c.info.width >= HD_MIN_WIDTH && !c.info.upscaled) {
             tracker.mark_downloaded(items[c.item]);
             ++sel.already_hd;
         } else {
+            if (c.info.upscaled) ++sel.upscaled;
             sel.to_download.push_back(items[c.item]);
         }
     }

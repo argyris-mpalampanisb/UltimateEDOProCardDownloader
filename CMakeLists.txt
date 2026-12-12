@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Argyris Mpalampanis
 cmake_minimum_required(VERSION 3.20)
-project(ultimate-card-downloader VERSION 1.1.0 LANGUAGES C CXX
+project(ultimate-card-downloader VERSION 1.2.0 LANGUAGES C CXX
         DESCRIPTION "HD card art downloader for EDOPro" HOMEPAGE_URL "https://github.com/argyris-mpalampanisb/UltimateEDOProCardDownloader")
 
 set(CMAKE_CXX_STANDARD 20)
